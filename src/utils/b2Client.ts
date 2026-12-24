@@ -40,11 +40,23 @@ interface CachedSearchEntry {
   mimeType?: string
 }
 
+interface FolderStat {
+  size: number
+  lastModifiedMillis: number
+  childCount: number
+}
+
+interface CachedBucketIndex {
+  entries: CachedSearchEntry[]
+  folderStats: Record<string, FolderStat>
+  truncated: boolean
+}
+
 const AUTH_CACHE_KEY = `${siteConfig.kvPrefix}b2_auth_session`
-const SEARCH_INDEX_CACHE_PREFIX = `${siteConfig.kvPrefix}b2_search_index:`
+const BUCKET_INDEX_CACHE_PREFIX = `${siteConfig.kvPrefix}b2_bucket_index_v2:`
 
 let inFlightAuth: Promise<B2AuthSession> | null = null
-const inFlightSearchIndex = new Map<string, Promise<CachedSearchEntry[]>>()
+const inFlightBucketIndex = new Map<string, Promise<CachedBucketIndex | null>>()
 
 export class B2HttpError extends Error {
   status: number
@@ -331,14 +343,18 @@ async function listFolderPage(
   prefix: string,
   startFileName: string | undefined,
   maxItems: number,
-  sort: string
+  sort: string,
+  isProtectedPath?: (cleanPath: string) => boolean
 ): Promise<{ folder: OdFolderObject; next?: string; rawCount: number }> {
-  const data = await b2ListFileNames({
-    prefix,
-    delimiter: '/',
-    startFileName: startFileName || undefined,
-    maxFileCount: maxItems,
-  })
+  const [data, bucketIndex] = await Promise.all([
+    b2ListFileNames({
+      prefix,
+      delimiter: '/',
+      startFileName: startFileName || undefined,
+      maxFileCount: maxItems,
+    }),
+    apiConfig.enableFolderStats ? fetchAndCacheBucketIndex() : Promise.resolve(null),
+  ])
 
   const rawFiles = data.files ?? []
   const visibleItems: OdFolderChildren[] = []
@@ -347,7 +363,21 @@ async function listFolderPage(
     if (item.action !== 'upload' && item.action !== 'folder') continue
     const baseName = pathPosix.basename(item.fileName.replace(/\/+$/, ''))
     if (baseName.toLowerCase() === '.password' || baseName === '.bzEmpty') continue
-    visibleItems.push(mapFolderEntry(item))
+    const entry = mapFolderEntry(item)
+    if (item.action === 'folder' && bucketIndex && !bucketIndex.truncated) {
+      const cleanKey = item.fileName.replace(/\/+$/, '')
+      const relPath = toRelativePath(cleanKey)
+      if (!isProtectedPath || !isProtectedPath(relPath)) {
+        const stat = bucketIndex.folderStats[relPath]
+        if (stat) {
+          entry.size = stat.size
+          entry.lastModifiedDateTime =
+            stat.lastModifiedMillis > 0 ? new Date(stat.lastModifiedMillis).toISOString() : undefined
+          entry.folder = { childCount: stat.childCount }
+        }
+      }
+    }
+    visibleItems.push(entry)
   }
 
   const sorted = sortChildren(visibleItems, sort)
@@ -364,18 +394,24 @@ async function listFolderPage(
 
 export async function resolveB2Path(
   cleanPath: string,
-  options: { next?: string; sort?: string } = {}
+  options: { next?: string; sort?: string; isProtectedPath?: (cleanPath: string) => boolean } = {}
 ): Promise<{ file?: OdFileObject; folder?: OdFolderObject; next?: string }> {
   const maxItems = Math.max(1, Math.min(1000, siteConfig.maxItems || 200))
   const sort = options.sort || ''
 
   if (cleanPath === '/') {
-    const result = await listFolderPage(toFolderPrefix('/'), options.next, maxItems, sort)
+    const result = await listFolderPage(toFolderPrefix('/'), options.next, maxItems, sort, options.isProtectedPath)
     return result.next ? { folder: result.folder, next: result.next } : { folder: result.folder }
   }
 
   if (options.next) {
-    const result = await listFolderPage(toFolderPrefix(cleanPath), options.next, maxItems, sort)
+    const result = await listFolderPage(
+      toFolderPrefix(cleanPath),
+      options.next,
+      maxItems,
+      sort,
+      options.isProtectedPath
+    )
     return result.next ? { folder: result.folder, next: result.next } : { folder: result.folder }
   }
 
@@ -392,7 +428,13 @@ export async function resolveB2Path(
   }
 
   // Otherwise probe virtual folder prefix ending with '/'.
-  const folderRes = await listFolderPage(`${objectKey}/`, undefined, maxItems, sort)
+  const folderRes = await listFolderPage(
+    `${objectKey}/`,
+    undefined,
+    maxItems,
+    sort,
+    options.isProtectedPath
+  )
   if (folderRes.rawCount === 0) {
     throw new B2HttpError(404, 'File or folder not found.')
   }
@@ -477,81 +519,157 @@ export function buildCdnDownloadUrl(
   }
 }
 
-async function fetchAndCacheSearchIndex(): Promise<CachedSearchEntry[]> {
+export function aggregateBucketIndexFromFiles(items: B2FileItem[]): CachedBucketIndex {
+  const entries: CachedSearchEntry[] = []
+  const folderStats: Record<string, FolderStat> = {}
+  const directChildren = new Map<string, Set<string>>()
+  const seenFolders = new Set<string>()
+
+  const ensureFolderStat = (folderPath: string) => {
+    if (!folderStats[folderPath]) {
+      folderStats[folderPath] = { size: 0, lastModifiedMillis: 0, childCount: 0 }
+    }
+  }
+
+  const addDirectChild = (parentPath: string, childName: string) => {
+    let children = directChildren.get(parentPath)
+    if (!children) {
+      children = new Set<string>()
+      directChildren.set(parentPath, children)
+    }
+    children.add(childName)
+  }
+
+  for (const item of items) {
+    if (item.action !== 'upload') continue
+    const relPath = toRelativePath(item.fileName)
+    if (isHiddenSystemFile(relPath)) continue
+
+    const segments = relPath.split('/').filter(Boolean)
+    const modifiedMillis = parseModifiedMillis(item)
+    const size = Number.isFinite(item.contentLength) ? Math.max(0, item.contentLength ?? 0) : 0
+
+    for (let i = 0; i < segments.length; i++) {
+      const parentPath = i === 0 ? '/' : `/${segments.slice(0, i).join('/')}`
+      addDirectChild(parentPath, segments[i])
+
+      if (i > 0) {
+        const folderPath = `/${segments.slice(0, i).join('/')}`
+        ensureFolderStat(folderPath)
+        const stat = folderStats[folderPath]
+        stat.size += size
+        stat.lastModifiedMillis = Math.max(stat.lastModifiedMillis, modifiedMillis)
+      }
+    }
+
+    let current = ''
+    for (let i = 0; i < segments.length - 1; i++) {
+      current += `/${segments[i]}`
+      if (!seenFolders.has(current)) {
+        seenFolders.add(current)
+        entries.push({
+          id: current,
+          name: segments[i],
+          path: current,
+          isFolder: true,
+        })
+      }
+    }
+
+    entries.push({
+      id: relPath,
+      name: pathPosix.basename(item.fileName),
+      path: relPath,
+      isFolder: false,
+      size,
+      lastModifiedDateTime: parseModifiedDateTime(item),
+      mimeType: item.contentType || 'application/octet-stream',
+    })
+  }
+
+  for (const [parentPath, children] of directChildren) {
+    ensureFolderStat(parentPath)
+    folderStats[parentPath].childCount = children.size
+  }
+
+  return { entries, folderStats, truncated: false }
+}
+
+function parseModifiedMillis(item: B2FileItem): number {
+  const srcMillisRaw = item.fileInfo?.src_last_modified_millis
+  if (srcMillisRaw !== undefined) {
+    const srcMillis = Number(srcMillisRaw)
+    if (Number.isFinite(srcMillis) && srcMillis > 0) return srcMillis
+  }
+  return typeof item.uploadTimestamp === 'number' &&
+    Number.isFinite(item.uploadTimestamp) &&
+    item.uploadTimestamp > 0
+    ? item.uploadTimestamp
+    : 0
+}
+
+async function fetchAndCacheBucketIndex(): Promise<CachedBucketIndex | null> {
   const basePrefix = getBasePrefix()
   const prefix = basePrefix ? `${basePrefix}/` : ''
-  const cacheKey = `${SEARCH_INDEX_CACHE_PREFIX}${prefix || 'root'}`
+  const cacheKey = `${BUCKET_INDEX_CACHE_PREFIX}${prefix || 'root'}`
 
-  const cached = await cacheGetJson<CachedSearchEntry[]>(cacheKey)
+  const cached = await cacheGetJson<CachedBucketIndex>(cacheKey)
   if (cached) {
     return cached
   }
 
-  const existing = inFlightSearchIndex.get(cacheKey)
+  const existing = inFlightBucketIndex.get(cacheKey)
   if (existing) {
     return existing
   }
 
   const task = (async () => {
-    const entries: CachedSearchEntry[] = []
-    const seenFolders = new Set<string>()
+    const items: B2FileItem[] = []
     let startFileName: string | undefined
     const maxItems = Math.max(1000, apiConfig.searchIndexMaxItems || 25000)
+    let truncated = false
 
-    while (entries.length < maxItems) {
-      const page = await b2ListFileNames({
-        prefix,
-        startFileName,
-        maxFileCount: 1000,
-      })
-
-      for (const item of page.files ?? []) {
-        if (item.action !== 'upload') continue
-        const relPath = toRelativePath(item.fileName)
-        if (isHiddenSystemFile(relPath)) continue
-
-        // Register virtual parent folders so searching by folder name works.
-        const segments = relPath.split('/').filter(Boolean)
-        let current = ''
-        for (let i = 0; i < segments.length - 1; i++) {
-          current += `/${segments[i]}`
-          if (!seenFolders.has(current)) {
-            seenFolders.add(current)
-            entries.push({
-              id: current,
-              name: segments[i],
-              path: current,
-              isFolder: true,
-            })
-          }
-        }
-
-        entries.push({
-          id: relPath,
-          name: pathPosix.basename(item.fileName),
-          path: relPath,
-          isFolder: false,
-          size: item.contentLength ?? 0,
-          lastModifiedDateTime: parseModifiedDateTime(item),
-          mimeType: item.contentType || 'application/octet-stream',
+    try {
+      while (items.length < maxItems) {
+        const page = await b2ListFileNames({
+          prefix,
+          startFileName,
+          maxFileCount: 1000,
         })
 
-        if (entries.length >= maxItems) break
+        for (const item of page.files ?? []) {
+          if (item.action !== 'upload') continue
+          const relPath = toRelativePath(item.fileName)
+          if (isHiddenSystemFile(relPath)) continue
+          items.push(item)
+          if (items.length >= maxItems) break
+        }
+
+        if (!page.nextFileName) break
+        if (items.length >= maxItems) {
+          truncated = true
+          break
+        }
+        startFileName = page.nextFileName
       }
 
-      if (!page.nextFileName) break
-      startFileName = page.nextFileName
+      const index = aggregateBucketIndexFromFiles(items)
+      index.truncated = truncated
+      if (!truncated) {
+        await cacheSetJson(cacheKey, index, apiConfig.searchIndexTtlSeconds)
+      }
+      return index
+    } catch (error: any) {
+      console.warn('[b2Client] Failed to build folder index; continuing without folder stats:', error?.message || error)
+      return null
     }
-
-    await cacheSetJson(cacheKey, entries, apiConfig.searchIndexTtlSeconds)
-    return entries
   })()
 
-  inFlightSearchIndex.set(cacheKey, task)
+  inFlightBucketIndex.set(cacheKey, task)
   try {
     return await task
   } finally {
-    inFlightSearchIndex.delete(cacheKey)
+    inFlightBucketIndex.delete(cacheKey)
   }
 }
 
@@ -562,11 +680,12 @@ export async function searchB2Items(
   const query = rawQuery.trim().toLowerCase()
   if (!query) return []
 
-  const index = await fetchAndCacheSearchIndex()
+  const index = await fetchAndCacheBucketIndex()
+  if (!index) return []
   const limit = Math.max(1, siteConfig.maxItems || 200)
   const matches: OdSearchResult = []
 
-  for (const entry of index) {
+  for (const entry of index.entries) {
     if (!entry.name.toLowerCase().includes(query)) continue
     if (isProtectedPath(entry.path)) continue
 

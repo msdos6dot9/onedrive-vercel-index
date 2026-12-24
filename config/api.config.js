@@ -39,6 +39,10 @@ module.exports = {
   searchIndexTtlSeconds: parseInt(process.env.SEARCH_INDEX_TTL_SECONDS || '300', 10),
   searchIndexMaxItems: parseInt(process.env.SEARCH_INDEX_MAX_ITEMS || '25000', 10),
 
+  // Aggregate virtual folder size, latest modified time, and direct child count
+  // by reusing the cached full bucket index.
+  enableFolderStats: process.env.B2_ENABLE_FOLDER_STATS !== 'false',
+
   // Cache-Control header for non-protected API responses on Vercel Edge.
   // https://vercel.com/docs/concepts/edge-network/caching
   cacheControlHeader: 'max-age=0, s-maxage=60, stale-while-revalidate',

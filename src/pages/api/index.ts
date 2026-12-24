@@ -135,7 +135,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const result = await resolveB2Path(cleanPath, { next: next || undefined, sort })
+    const result = await resolveB2Path(cleanPath, {
+      next: next || undefined,
+      sort,
+      isProtectedPath,
+    })
     res.status(200).json(result)
   } catch (error: any) {
     const status = error instanceof B2HttpError ? error.status : error?.response?.status ?? 500
