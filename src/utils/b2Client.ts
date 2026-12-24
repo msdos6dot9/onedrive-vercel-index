@@ -587,10 +587,10 @@ export function aggregateBucketIndexFromFiles(items: B2FileItem[]): CachedBucket
     })
   }
 
-  for (const [parentPath, children] of directChildren) {
+  directChildren.forEach((children, parentPath) => {
     ensureFolderStat(parentPath)
     folderStats[parentPath].childCount = children.size
-  }
+  })
 
   return { entries, folderStats, truncated: false }
 }

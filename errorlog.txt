@@ -1,9 +1,11 @@
-03:59:50.427 ReferenceError: document is not defined
-03:59:50.432 > Build error occurred
-03:59:50.432 Error: Failed to collect page data for /[...path]
-03:59:50.432     at /vercel/build/node_modules/.pnpm/next@13.1.6_react-dom@18.2.0_react@18.2.0/node_modules/next/dist/build/utils.js:963:15
-03:59:50.432     at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
-03:59:50.433   type: 'Error'
-03:59:50.433 }
-03:59:50.506  ELIFECYCLE  Command failed with exit code 1.
-03:59:50.542 Error: [BUILD_UTILS_SPAWN_1] Command "pnpm build" exited with 1
+04:38:08.386 Failed to compile.
+04:38:08.389 Type error: Type 'Map<string, Set<string>>' can only be iterated through when using the '--downlevelIteration' flag or with a '--target' of 'es2015' or higher.
+04:38:08.389   588 |   }
+04:38:08.389   589 | 
+04:38:08.389 > 590 |   for (const [parentPath, children] of directChildren) {
+04:38:08.389       |                                        ^
+04:38:08.389   591 |     ensureFolderStat(parentPath)
+04:38:08.389   592 |     folderStats[parentPath].childCount = children.size
+04:38:08.389   593 |   }
+04:38:08.436  ELIFECYCLE  Command failed with exit code 1.
+04:38:08.467 Error: [BUILD_UTILS_SPAWN_1] Command "pnpm build" exited with 1
