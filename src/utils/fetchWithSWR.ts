@@ -16,7 +16,7 @@ export async function fetcher([url, token]: [url: string, token?: string]): Prom
         : axios.get(url))
     ).data
   } catch (err: any) {
-    throw { status: err.response.status, message: err.response.data }
+    throw { status: err.response?.status ?? 500, message: err.response?.data ?? err.message }
   }
 }
 
@@ -43,7 +43,8 @@ export function useProtectedSWRInfinite(path: string = '') {
     if (pageIndex === 0) return [`/api/?path=${path}`, hashedToken]
 
     // Add nextPage token to API endpoint
-    return [`/api/?path=${path}&next=${previousPageData.next}`, hashedToken]
+    if (!previousPageData.next) return null
+    return [`/api/?path=${path}&next=${encodeURIComponent(previousPageData.next)}`, hashedToken]
   }
 
   // Disable auto-revalidate, these options are equivalent to useSWRImmutable

@@ -8,8 +8,9 @@ function encryptToken(token: string): string {
 
 // Fetch stored token from localStorage and encrypt with SHA256
 export function getStoredToken(path: string): string | null {
-  const storedToken =
-    typeof window !== 'undefined' ? JSON.parse(localStorage.getItem(matchProtectedRoute(path)) as string) : ''
+  const matched = matchProtectedRoute(path)
+  if (!matched) return null
+  const storedToken = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem(matched) as string) : ''
   return storedToken ? encryptToken(storedToken) : null
 }
 
@@ -28,31 +29,39 @@ export function compareHashedToken({
 }): boolean {
   return encryptToken(dotPassword.trim()) === odTokenHeader
 }
-/**
- * Match the specified route against a list of predefined routes
- * @param route directory path
- * @returns whether the directory is protected
- */
 
+function encodeRouteForCompare(route: string): string {
+  const clean = route.split(/[?#]/)[0].replace(/\/+$/, '')
+  if (!clean || clean === '/') return '/'
+  return clean
+    .split('/')
+    .map(p => {
+      try {
+        return encodeURIComponent(decodeURIComponent(p))
+      } catch {
+        return encodeURIComponent(p)
+      }
+    })
+    .join('/')
+}
+
+/**
+ * Match the specified route against predefined protected routes (case-sensitive with slash boundary).
+ * @param route directory or file path
+ * @returns matched protected route string, or empty string
+ */
 export function matchProtectedRoute(route: string): string {
-  const protectedRoutes: string[] = siteConfig.protectedRoutes
-  let authTokenPath = ''
+  const protectedRoutes: string[] = siteConfig.protectedRoutes || []
+  const routeEncoded = encodeRouteForCompare(route)
+  const routeWithSlash = routeEncoded === '/' ? '/' : `${routeEncoded}/`
 
   for (const r of protectedRoutes) {
-    // protected route array could be empty
-    if (r) {
-      if (
-        route.startsWith(
-          r
-            .split('/')
-            .map(p => encodeURIComponent(p))
-            .join('/')
-        )
-      ) {
-        authTokenPath = r
-        break
-      }
+    if (!r || !r.trim()) continue
+    const targetEncoded = encodeRouteForCompare(r)
+    const targetWithSlash = targetEncoded === '/' ? '/' : `${targetEncoded}/`
+    if (routeWithSlash.startsWith(targetWithSlash)) {
+      return r
     }
   }
-  return authTokenPath
+  return ''
 }

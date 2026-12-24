@@ -80,7 +80,7 @@ const DownloadButtonGroup = () => {
           btnColor="blue"
           btnText={t('Download')}
           btnIcon="file-download"
-          btnTitle={t('Download the file directly through OneDrive')}
+          btnTitle={t('Download the file directly through CDN')}
         />
         <DownloadButton
           onClickCallback={() => {

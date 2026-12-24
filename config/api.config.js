@@ -1,34 +1,45 @@
 /**
- * This file contains the configuration for the API endpoints and tokens we use.
- *
- * - If you are a OneDrive International user, you would not have to change anything here.
- * - If you are not the admin of your OneDrive for Business account, you may need to define your own clientId/clientSecret,
- *   check documentation for more details.
- * - If you are using a E5 Subscription OneDrive for Business account, the direct links of your files are not the same here.
- *   In which case you would need to change directLinkRegex.
+ * Server-side configuration for Backblaze B2 Native API and Cloudflare CDN delivery.
+ * Keep all secrets in environment variables (Vercel Project Settings / .env.local),
+ * never commit credentials to this file.
  */
 module.exports = {
-  // The clientId and clientSecret are used to authenticate the user with Microsoft Graph API using OAuth. You would
-  // not need to change anything here if you can authenticate with your personal Microsoft account with OneDrive International.
-  clientId: '0e1e92ba-c33a-4b3c-915b-92a304bd2116',
-  obfuscatedClientSecret: 'U2FsdGVkX1+bBNunr69+xKdli5K+BosGg73Ne3SEpad5yhpy4gsW2F9z12UbcbS0qX6TM1D7H0fpY8xJRVf5VA==',
+  // Backblaze B2 Native API authorization endpoint.
+  b2AuthApi: process.env.B2_AUTH_API || 'https://api.backblazeb2.com/b2api/v2/b2_authorize_account',
 
-  // The redirectUri is the URL that the user will be redirected to after they have authenticated with Microsoft Graph API.
-  // Likewise, you would not need to change redirectUri if you are using your personal Microsoft account with OneDrive International.
-  redirectUri: 'http://localhost',
+  // Application key credentials (minimum scope: listFiles + readFiles on target bucket).
+  b2ApplicationKeyId: process.env.B2_APPLICATION_KEY_ID || '',
+  b2ApplicationKey: process.env.B2_APPLICATION_KEY || '',
 
-  // These are the URLs of the OneDrive API endpoints. You would not need to change anything here if you are using OneDrive International
-  // or E5 Subscription OneDrive for Business. You may need to change these if you are using OneDrive 世纪互联.
-  authApi: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
-  driveApi: 'https://graph.microsoft.com/v1.0/me/drive',
+  // Target private bucket ID (required by b2_list_file_names) and bucket name (required by download URL).
+  b2BucketId: process.env.B2_BUCKET_ID || '',
+  b2BucketName: process.env.B2_BUCKET_NAME || '',
 
-  // The scope we require are listed here, in most cases you would not need to change this as well.
-  scope: 'user.read files.read.all offline_access',
+  // Public Cloudflare CDN base URL fronting the private B2 bucket (e.g. https://cdn.example.com).
+  // No trailing slash.
+  b2CdnBaseUrl: (process.env.B2_CDN_BASE_URL || '').replace(/\/+$/, ''),
 
-  // Cache-Control header, check Vercel documentation for more details. The default settings imply:
-  // - max-age=0: no cache for your browser
-  // - s-maxage=0: cache is fresh for 60 seconds on the edge, after which it becomes stale
-  // - stale-while-revalidate: allow serving stale content while revalidating on the edge
+  // Whether the CDN URL should include the bucket name prefix (false when Worker pins BUCKET_NAME).
+  b2CdnIncludeBucketName: process.env.B2_CDN_INCLUDE_BUCKET_NAME === 'true',
+
+  // Shared HMAC-SHA256 secret between Vercel and the Cloudflare Worker.
+  // Used to sign short-lived URLs for protectedRoutes (or all paths if enabled below).
+  b2CdnSigningSecret: process.env.B2_CDN_SIGNING_SECRET || '',
+
+  // Force HMAC signing on public paths as well (default false per plan 1.A).
+  enableSignedCdnForPublic: process.env.B2_SIGN_PUBLIC_PATHS === 'true',
+
+  // Lifetime in seconds for HMAC-signed CDN URLs.
+  b2UrlTtlSeconds: parseInt(process.env.B2_SIGNED_URL_TTL_SECONDS || '3600', 10),
+
+  // B2 authorization tokens expire after 24h; cache slightly below that (23h).
+  b2AuthTokenTtlSeconds: parseInt(process.env.B2_AUTH_TOKEN_TTL_SECONDS || '82800', 10),
+
+  // In-memory / optional Redis search index cache TTL and safety cap.
+  searchIndexTtlSeconds: parseInt(process.env.SEARCH_INDEX_TTL_SECONDS || '300', 10),
+  searchIndexMaxItems: parseInt(process.env.SEARCH_INDEX_MAX_ITEMS || '25000', 10),
+
+  // Cache-Control header for non-protected API responses on Vercel Edge.
   // https://vercel.com/docs/concepts/edge-network/caching
   cacheControlHeader: 'max-age=0, s-maxage=60, stale-while-revalidate',
 }

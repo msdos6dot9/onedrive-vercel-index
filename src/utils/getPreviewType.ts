@@ -81,16 +81,18 @@ export const extensions = {
   url: preview.url,
 }
 
-export function getPreviewType(extension: string, flags?: { video?: boolean }): string | undefined {
+export function getPreviewType(
+  extension: string,
+  flags?: { video?: boolean; mimeType?: string }
+): string | undefined {
   let previewType = extensions[extension]
   if (!previewType) {
     return previewType
   }
 
-  // Files with '.ts' extensions may be TypeScript files or TS Video files, we check for the flag 'video'
-  // to determine what preview renderer to use for '.ts' files.
+  // Files with '.ts' extensions may be TypeScript files or MPEG-TS video files.
   if (extension === 'ts') {
-    if (flags?.video) {
+    if (flags?.video || flags?.mimeType?.toLowerCase() === 'video/mp2t') {
       previewType = preview.video
     }
   }

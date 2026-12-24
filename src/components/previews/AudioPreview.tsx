@@ -28,10 +28,6 @@ const AudioPreview: FC<{ file: OdFileObject }> = ({ file }) => {
   const [playerStatus, setPlayerStatus] = useState(PlayerState.Loading)
   const [playerVolume, setPlayerVolume] = useState(1)
 
-  // Render audio thumbnail, and also check for broken thumbnails
-  const thumbnail = `/api/thumbnail/?path=${asPath}&size=medium${hashedToken ? `&odpt=${hashedToken}` : ''}`
-  const [brokenThumbnail, setBrokenThumbnail] = useState(false)
-
   useEffect(() => {
     // Manually get the HTML audio element and set onplaying event.
     // - As the default event callbacks provided by the React component does not guarantee playing state to be set
@@ -65,25 +61,11 @@ const AudioPreview: FC<{ file: OdFileObject }> = ({ file }) => {
               <LoadingIcon className="z-10 inline-block h-5 w-5 animate-spin" />
             </div>
 
-            {!brokenThumbnail ? (
-              <div className="absolute m-4 aspect-square rounded-full shadow-lg">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  className={`h-full w-full rounded-full object-cover object-top ${
-                    playerStatus === PlayerState.Playing ? 'animate-spin-slow' : ''
-                  }`}
-                  src={thumbnail}
-                  alt={file.name}
-                  onError={() => setBrokenThumbnail(true)}
-                />
-              </div>
-            ) : (
-              <FontAwesomeIcon
-                className={`z-10 h-5 w-5 ${playerStatus === PlayerState.Playing ? 'animate-spin' : ''}`}
-                icon="music"
-                size="2x"
-              />
-            )}
+            <FontAwesomeIcon
+              className={`z-10 h-5 w-5 ${playerStatus === PlayerState.Playing ? 'animate-spin' : ''}`}
+              icon="music"
+              size="2x"
+            />
           </div>
 
           <div className="flex w-full flex-col justify-between">

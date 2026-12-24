@@ -3,14 +3,8 @@
  * the title, used Google fonts, site icons, contact info, etc.
  */
 module.exports = {
-  // This is what we use to identify who you are when you are initialising the website for the first time.
-  // Make sure this is exactly the same as the email address you use to sign into your Microsoft account.
-  // You can also put this in your Vercel's environment variable 'NEXT_PUBLIC_USER_PRINCIPLE_NAME' if you worry about
-  // your email being exposed in public.
-  userPrincipalName: process.env.NEXT_PUBLIC_USER_PRINCIPLE_NAME || 'sub_user1@s5ryf.onmicrosoft.com',
-
   // [OPTIONAL] This is the website icon to the left of the title inside the navigation bar. It should be placed under the
-  // /public directory of your GitHub project (not your OneDrive folder!), and referenced here by its relative path to /public.
+  // /public directory of your GitHub project (not your storage bucket!), and referenced here by its relative path to /public.
   icon: '/icons/128.png',
 
   // Prefix for KV Storage
@@ -23,7 +17,7 @@ module.exports = {
   baseDirectory: '/BMS_SERVER/',
 
   // [OPTIONAL] This represents the maximum number of items that one directory lists, pagination supported.
-  // Do note that this is limited up to 200 items by the upstream OneDrive API.
+  // Backblaze B2 b2_list_file_names supports up to 1000 items per page.
   maxItems: 200,
 
   // [OPTIONAL] We use Google Fonts natively for font customisations.
@@ -41,8 +35,9 @@ module.exports = {
     'Powered by <a href="https://github.com/spencerwooo/onedrive-vercel-index" target="_blank" rel="noopener noreferrer">onedrive-vercel-index</a>. Modified by msdos6dot9 (since 2020).',
 
   // [OPTIONAL] This is where you specify the folders that are password protected. It is an array of paths pointing to all
-  // the directories in which you have .password set. Check the documentation for details.
-  protectedRoutes: ['/🌞 Private folder/u-need-a-password', '/🥟 Some test files/Protected route'],
+  // the directories in which you have .password set. Paths are case-sensitive in Backblaze B2.
+  // When adding entries here, also add the same prefixes to PROTECTED_PREFIXES in the Cloudflare Worker config.
+  protectedRoutes: [],
 
   // [OPTIONAL] Use "" here if you want to remove this email address from the nav bar.
   email: 'mailto:msdos6dot9@gmail.com',

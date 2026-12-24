@@ -1,7 +1,6 @@
 import type { OdFolderChildren } from '../types'
 
 import Link from 'next/link'
-import { useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useClipboard } from 'use-clipboard-copy'
 import { useTranslation } from 'next-i18next'
@@ -11,34 +10,18 @@ import { formatModifiedDateTime } from '../utils/fileDetails'
 import { Checkbox, ChildIcon, ChildName, Downloading } from './FileListing'
 import { getStoredToken } from '../utils/protectedRouteHandler'
 
-const GridItem = ({ c, path }: { c: OdFolderChildren; path: string }) => {
-  // We use the generated medium thumbnail for rendering preview images (excluding folders)
-  const hashedToken = getStoredToken(path)
-  const thumbnailUrl =
-    'folder' in c ? null : `/api/thumbnail/?path=${path}&size=medium${hashedToken ? `&odpt=${hashedToken}` : ''}`
-
-  // Some thumbnails are broken, so we check for onerror event in the image component
-  const [brokenThumbnail, setBrokenThumbnail] = useState(false)
-
+const GridItem = ({ c }: { c: OdFolderChildren }) => {
   return (
     <div className="space-y-2">
       <div className="h-32 overflow-hidden rounded border border-gray-900/10 dark:border-gray-500/30">
-        {thumbnailUrl && !brokenThumbnail ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            className="h-full w-full object-cover object-top"
-            src={thumbnailUrl}
-            alt={c.name}
-            onError={() => setBrokenThumbnail(true)}
-          />
-        ) : (
-          <div className="relative flex h-full w-full items-center justify-center rounded-lg">
-            <ChildIcon child={c} />
+        <div className="relative flex h-full w-full items-center justify-center rounded-lg">
+          <ChildIcon child={c} />
+          {c.folder?.childCount !== undefined && (
             <span className="absolute bottom-0 right-0 m-1 font-medium text-gray-700 dark:text-gray-500">
-              {c.folder?.childCount}
+              {c.folder.childCount}
             </span>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       <div className="flex items-start justify-center space-x-2">
@@ -178,7 +161,7 @@ const FolderGridLayout = ({
                 selected[c.id] ? 'opacity-100' : 'opacity-0'
               } absolute top-0 left-0 z-10 m-1 rounded bg-white/50 py-0.5 group-hover:opacity-100 dark:bg-gray-900/50`}
             >
-              {!c.folder && !(c.name === '.password') && (
+              {!c.folder && !(c.name === '.password') && !(c.name === '.bzEmpty') && (
                 <Checkbox
                   checked={selected[c.id] ? 2 : 0}
                   onChange={() => toggleItemSelected(c.id)}
@@ -188,7 +171,7 @@ const FolderGridLayout = ({
             </div>
 
             <Link href={getItemPath(c.name)} passHref>
-              <GridItem c={c} path={getItemPath(c.name)} />
+              <GridItem c={c} />
             </Link>
           </div>
         ))}

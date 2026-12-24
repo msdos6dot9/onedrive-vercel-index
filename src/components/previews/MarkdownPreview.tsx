@@ -11,6 +11,7 @@ import { tomorrowNight } from 'react-syntax-highlighter/dist/cjs/styles/hljs'
 import 'katex/dist/katex.min.css'
 
 import useFileContent from '../../utils/fetchOnMount'
+import { getStoredToken } from '../../utils/protectedRouteHandler'
 import FourOhFour from '../FourOhFour'
 import Loading from '../Loading'
 import DownloadButtonGroup from '../DownloadBtnGtoup'
@@ -25,6 +26,7 @@ const MarkdownPreview: FC<{
   const parentPath = standalone ? path.substring(0, path.lastIndexOf('/')) : path
 
   const { response: content, error, validating } = useFileContent(`/api/raw/?path=${parentPath}/${file.name}`, path)
+  const hashedToken = getStoredToken(path)
   const { t } = useTranslation()
 
   // Check if the image is relative path instead of a absolute url
@@ -51,7 +53,11 @@ const MarkdownPreview: FC<{
         // eslint-disable-next-line @next/next/no-img-element
         <img
           alt={alt}
-          src={isUrlAbsolute(src as string) ? src : `/api/?path=${parentPath}/${src}&raw=true`}
+          src={
+            isUrlAbsolute(src as string)
+              ? src
+              : `/api/raw/?path=${parentPath}/${src}${hashedToken ? `&odpt=${hashedToken}` : ''}`
+          }
           title={title}
           width={width}
           height={height}

@@ -1,5 +1,4 @@
 import axios from 'axios'
-import useSWR, { SWRResponse } from 'swr'
 import { Dispatch, Fragment, SetStateAction, useState } from 'react'
 import AwesomeDebouncePromise from 'awesome-debounce-promise'
 import { useAsync } from 'react-async-hook'
@@ -10,61 +9,25 @@ import Link from 'next/link'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { Dialog, Transition } from '@headlessui/react'
 
-import type { OdDriveItem, OdSearchResult } from '../types'
+import type { OdSearchResult } from '../types'
 import { LoadingIcon } from './Loading'
 
 import { getFileIcon } from '../utils/getFileIcon'
-import { fetcher } from '../utils/fetchWithSWR'
-import siteConfig from '../../config/site.config'
 
 /**
- * Extract the searched item's path in field 'parentReference' and convert it to the
- * absolute path represented in onedrive-vercel-index
- *
- * @param path Path returned from the parentReference field of the driveItem
- * @returns The absolute path of the driveItem in the search result
- */
-function mapAbsolutePath(path: string): string {
-  // path is in the format of '/drive/root:/path/to/file', if baseDirectory is '/' then we split on 'root:',
-  // otherwise we split on the user defined 'baseDirectory'
-  const absolutePath = path.split(siteConfig.baseDirectory === '/' ? 'root:' : siteConfig.baseDirectory)
-  // path returned by the API may contain #, by doing a decodeURIComponent and then encodeURIComponent we can
-  // replace URL sensitive characters such as the # with %23
-  return absolutePath.length > 1 // solve https://github.com/spencerwooo/onedrive-vercel-index/issues/539
-    ? absolutePath[1]
-        .split('/')
-        .map(p => encodeURIComponent(decodeURIComponent(p)))
-        .join('/')
-    : ''
-}
-
-/**
- * Implements a debounced search function that returns a promise that resolves to an array of
- * search results.
- *
- * @returns A react hook for a debounced async search of the drive
+ * Implements a debounced search function that returns a promise resolving to an array of
+ * search results from the server-side B2 search index.
  */
 function useDriveItemSearch() {
   const [query, setQuery] = useState('')
   const searchDriveItem = async (q: string) => {
-    const { data } = await axios.get<OdSearchResult>(`/api/search/?q=${q}`)
-
-    // Map parentReference to the absolute path of the search result
-    data.map(item => {
-      item['path'] =
-        'path' in item.parentReference
-          ? // OneDrive International have the path returned in the parentReference field
-            `${mapAbsolutePath(item.parentReference.path)}/${encodeURIComponent(item.name)}`
-          : // OneDrive for Business/Education does not, so we need extra steps here
-            ''
-    })
-
+    const { data } = await axios.get<OdSearchResult>(`/api/search/?q=${encodeURIComponent(q)}`)
     return data
   }
 
-  const debouncedDriveItemSearch = useConstant(() => AwesomeDebouncePromise(searchDriveItem, 1000))
+  const debouncedDriveItemSearch = useConstant(() => AwesomeDebouncePromise(searchDriveItem, 500))
   const results = useAsync(async () => {
-    if (query.length === 0) {
+    if (query.trim().length === 0) {
       return []
     } else {
       return debouncedDriveItemSearch(query)
@@ -78,96 +41,21 @@ function useDriveItemSearch() {
   }
 }
 
-function SearchResultItemTemplate({
-  driveItem,
-  driveItemPath,
-  itemDescription,
-  disabled,
-}: {
-  driveItem: OdSearchResult[number]
-  driveItemPath: string
-  itemDescription: string
-  disabled: boolean
-}) {
+function SearchResultItem({ result }: { result: OdSearchResult[number] }) {
+  const driveItemPath = decodeURIComponent(result.path)
   return (
     <Link
-      href={driveItemPath}
+      href={result.path}
       passHref
-      className={`flex items-center space-x-4 border-b border-gray-400/30 px-4 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-850 ${
-        disabled ? 'pointer-events-none cursor-not-allowed' : 'cursor-pointer'
-      }`}
+      className="flex cursor-pointer items-center space-x-4 border-b border-gray-400/30 px-4 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-850"
     >
-      <FontAwesomeIcon icon={driveItem.file ? getFileIcon(driveItem.name) : ['far', 'folder']} />
+      <FontAwesomeIcon icon={result.file ? getFileIcon(result.name) : ['far', 'folder']} />
       <div>
-        <div className="text-sm font-medium leading-8">{driveItem.name}</div>
-        <div
-          className={`overflow-hidden truncate font-mono text-xs opacity-60 ${
-            itemDescription === 'Loading ...' && 'animate-pulse'
-          }`}
-        >
-          {itemDescription}
-        </div>
+        <div className="text-sm font-medium leading-8">{result.name}</div>
+        <div className="overflow-hidden truncate font-mono text-xs opacity-60">{driveItemPath}</div>
       </div>
     </Link>
   )
-}
-
-function SearchResultItemLoadRemote({ result }: { result: OdSearchResult[number] }) {
-  const { data, error }: SWRResponse<OdDriveItem, { status: number; message: any }> = useSWR(
-    [`/api/item/?id=${result.id}`],
-    fetcher
-  )
-
-  const { t } = useTranslation()
-
-  if (error) {
-    return (
-      <SearchResultItemTemplate
-        driveItem={result}
-        driveItemPath={''}
-        itemDescription={typeof error.message?.error === 'string' ? error.message.error : JSON.stringify(error.message)}
-        disabled={true}
-      />
-    )
-  }
-  if (!data) {
-    return (
-      <SearchResultItemTemplate
-        driveItem={result}
-        driveItemPath={''}
-        itemDescription={t('Loading ...')}
-        disabled={true}
-      />
-    )
-  }
-
-  const driveItemPath = `${mapAbsolutePath(data.parentReference.path)}/${encodeURIComponent(data.name)}`
-  return (
-    <SearchResultItemTemplate
-      driveItem={result}
-      driveItemPath={driveItemPath}
-      itemDescription={decodeURIComponent(driveItemPath)}
-      disabled={false}
-    />
-  )
-}
-
-function SearchResultItem({ result }: { result: OdSearchResult[number] }) {
-  if (result.path === '') {
-    // path is empty, which means we need to fetch the parentReference to get the path
-    return <SearchResultItemLoadRemote result={result} />
-  } else {
-    // path is not an empty string in the search result, such that we can directly render the component as is
-    const driveItemPath = decodeURIComponent(result.path)
-    return (
-      <SearchResultItemTemplate
-        driveItem={result}
-        driveItemPath={result.path}
-        itemDescription={driveItemPath}
-        disabled={false}
-      />
-    )
-  }
 }
 
 export default function SearchModal({

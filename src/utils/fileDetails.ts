@@ -8,7 +8,8 @@ import siteConfig from '../../config/site.config'
  * @param size File or folder size, in raw bits
  * @returns Human readable form of the file or folder size
  */
-export const humanFileSize = (size: number) => {
+export const humanFileSize = (size?: number) => {
+  if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) return '-'
   if (size < 1024) return size + ' B'
   const i = Math.floor(Math.log(size) / Math.log(1024))
   const num = size / Math.pow(1024, i)
@@ -23,6 +24,8 @@ export const humanFileSize = (size: number) => {
  * @param lastModifedDateTime DateTime string in ISO format
  * @returns Human readable form of the file or folder last modified date
  */
-export const formatModifiedDateTime = (lastModifedDateTime: string) => {
-  return dayjs(lastModifedDateTime).format(siteConfig.datetimeFormat)
+export const formatModifiedDateTime = (lastModifedDateTime?: string) => {
+  if (!lastModifedDateTime) return '-'
+  const parsed = dayjs(lastModifedDateTime)
+  return parsed.isValid() ? parsed.format(siteConfig.datetimeFormat) : '-'
 }

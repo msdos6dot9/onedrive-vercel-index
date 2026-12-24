@@ -165,12 +165,6 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
   const { data, error, size, setSize } = useProtectedSWRInfinite(path)
 
   if (error) {
-    // If error includes 403 which means the user has not completed initial setup, redirect to OAuth page
-    if (error.status === 403) {
-      router.push('/onedrive-vercel-index-oauth/step-1')
-      return <div />
-    }
-
     return (
       <PreviewContainer>
         {error.status === 401 ? <Auth redirect={path} /> : <FourOhFour errorMsg={JSON.stringify(error.message)} />}
@@ -201,7 +195,7 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
     const readmeFile = folderChildren.find(c => c.name.toLowerCase() === 'readme.md')
 
     // Filtered file list helper
-    const getFiles = () => folderChildren.filter(c => !c.folder && c.name !== '.password')
+    const getFiles = () => folderChildren.filter(c => !c.folder && c.name !== '.password' && c.name !== '.bzEmpty')
 
     // File selection
     const genTotalSelected = (selected: { [key: string]: boolean }) => {
@@ -236,12 +230,11 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
     const handleSelectedDownload = () => {
       const folderName = path.substring(path.lastIndexOf('/') + 1)
       const folder = folderName ? decodeURIComponent(folderName) : undefined
-      const files = getFiles()
-        .filter(c => selected[c.id])
-        .map(c => ({
-          name: c.name,
-          url: `/api/raw/?path=${path}/${encodeURIComponent(c.name)}${hashedToken ? `&odpt=${hashedToken}` : ''}`,
-        }))
+      const selectedItems = getFiles().filter(c => selected[c.id])
+      const files = selectedItems.map(c => ({
+        name: c.name,
+        url: `/api/raw/?path=${path}/${encodeURIComponent(c.name)}${hashedToken ? `&odpt=${hashedToken}` : ''}`,
+      }))
 
       if (files.length == 1) {
         const el = document.createElement('a')
@@ -251,6 +244,12 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
         el.click()
         el.remove()
       } else if (files.length > 1) {
+        const totalBytes = selectedItems.reduce((sum, item) => sum + (item.size ?? 0), 0)
+        if (totalBytes > 200 * 1024 * 1024) {
+          toast('Selected files exceed 200 MB. In-browser zip may run out of memory; consider downloading individually.', {
+            icon: '⚠️',
+          })
+        }
         setTotalGenerating(true)
 
         const toastId = toast.loading(<DownloadingToast router={router} />)
@@ -391,7 +390,10 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
 
   if ('file' in responses[0] && responses.length === 1) {
     const file = responses[0].file as OdFileObject
-    const previewType = getPreviewType(getExtension(file.name), { video: Boolean(file.video) })
+    const previewType = getPreviewType(getExtension(file.name), {
+      video: Boolean(file.video),
+      mimeType: file.file?.mimeType,
+    })
 
     if (previewType) {
       switch (previewType) {

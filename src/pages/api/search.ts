@@ -1,62 +1,32 @@
-import axios from 'axios'
 import type { NextApiRequest, NextApiResponse } from 'next'
 
-import { encodePath, getAccessToken } from '.'
 import apiConfig from '../../../config/api.config'
-import siteConfig from '../../../config/site.config'
-
-/**
- * Sanitize the search query
- *
- * @param query User search query, which may contain special characters
- * @returns Sanitised query string, which:
- * - encodes the '<' and '>' characters,
- * - replaces '?' and '/' characters with ' ',
- * - replaces ''' with ''''
- * Reference: https://stackoverflow.com/questions/41491222/single-quote-escaping-in-microsoft-graph.
- */
-function sanitiseQuery(query: string): string {
-  const sanitisedQuery = query
-    .replace(/'/g, "''")
-    .replace('<', ' &lt; ')
-    .replace('>', ' &gt; ')
-    .replace('?', ' ')
-    .replace('/', ' ')
-  return encodeURIComponent(sanitisedQuery)
-}
+import { B2HttpError, getMissingB2ConfigKeys, isB2Configured, searchB2Items } from '../../utils/b2Client'
+import { isProtectedPath } from '.'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  // Get access token from storage
-  const accessToken = await getAccessToken()
+  if (!isB2Configured()) {
+    res.status(503).json({
+      error: `Backblaze B2 is not configured. Missing env vars: ${getMissingB2ConfigKeys().join(', ')}`,
+    })
+    return
+  }
 
-  // Query parameter from request
   const { q: searchQuery = '' } = req.query
-
-  // Set edge function caching for faster load times, check docs:
-  // https://vercel.com/docs/concepts/functions/edge-caching
   res.setHeader('Cache-Control', apiConfig.cacheControlHeader)
 
-  if (typeof searchQuery === 'string') {
-    // Construct Microsoft Graph Search API URL, and perform search only under the base directory
-    const searchRootPath = encodePath('/')
-    const encodedPath = searchRootPath === '' ? searchRootPath : searchRootPath + ':'
-
-    const searchApi = `${apiConfig.driveApi}/root${encodedPath}/search(q='${sanitiseQuery(searchQuery)}')`
-
-    try {
-      const { data } = await axios.get(searchApi, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        params: {
-          select: 'id,name,file,folder,parentReference',
-          top: siteConfig.maxItems,
-        },
-      })
-      res.status(200).json(data.value)
-    } catch (error: any) {
-      res.status(error?.response?.status ?? 500).json({ error: error?.response?.data ?? 'Internal server error.' })
-    }
-  } else {
+  if (typeof searchQuery !== 'string' || !searchQuery.trim()) {
     res.status(200).json([])
+    return
   }
-  return
+
+  try {
+    // Filter out any item under protectedRoutes so unauthenticated search never leaks private names.
+    const results = await searchB2Items(searchQuery, isProtectedPath)
+    res.status(200).json(results)
+  } catch (error: any) {
+    const status = error instanceof B2HttpError ? error.status : error?.response?.status ?? 500
+    const payload = error instanceof B2HttpError ? error.data : error?.response?.data ?? 'Internal server error.'
+    res.status(status).json({ error: payload })
+  }
 }

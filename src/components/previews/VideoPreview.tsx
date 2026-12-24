@@ -27,7 +27,7 @@ const VideoPlayer: FC<{
   videoUrl: string
   width?: number
   height?: number
-  thumbnail: string
+  thumbnail?: string
   subtitle: string
   isFlv: boolean
   mpegts: any
@@ -57,10 +57,10 @@ const VideoPlayer: FC<{
   }, [videoUrl, isFlv, mpegts, subtitle])
 
   // Common plyr configs, including the video source and plyr options
-  const plyrSource = {
+  const plyrSource: Record<string, any> = {
     type: 'video',
     title: videoName,
-    poster: thumbnail,
+    ...(thumbnail ? { poster: thumbnail } : {}),
     tracks: [{ kind: 'captions', label: videoName, src: '', default: true }],
   }
   const plyrOptions: Plyr.Options = {
@@ -82,8 +82,8 @@ const VideoPreview: FC<{ file: OdFileObject }> = ({ file }) => {
   const [menuOpen, setMenuOpen] = useState(false)
   const { t } = useTranslation()
 
-  // OneDrive generates thumbnails for its video files, we pick the thumbnail with the highest resolution
-  const thumbnail = `/api/thumbnail/?path=${asPath}&size=large${hashedToken ? `&odpt=${hashedToken}` : ''}`
+  // Backblaze B2 does not generate server-side video thumbnails.
+  const thumbnail = undefined
 
   // We assume subtitle files are beside the video with the same name, only webvtt '.vtt' files are supported
   const vtt = `${asPath.substring(0, asPath.lastIndexOf('.'))}.vtt`
